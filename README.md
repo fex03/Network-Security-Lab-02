@@ -1,3 +1,7 @@
+# Network Security Lab 02
+Passive fingerprinting of hosts and applications from network captures: TCP/IP stack behavior to
+distinguish hosts behind a NAT, and TLS analysis to identify malware over encrypted traffic.
+
 # TASK 1: Who is behind the NAT? (`tshark`)
 
 ```bash
