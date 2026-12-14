@@ -7,25 +7,25 @@ Extracts all HTTP requests with their TCP stream IDs, timestamps, methods, URIs,
 Inspecting the saved file reveals `tcp.stream` `148` as the anchor stream for the admin PC.
 
 ```bash
-tshark -r capture-4.pcap -Y "tcp.flags.syn == 1 and tcp.flags.ack == 0" -T fields -e tcp.stream -e ip.ttl -e tcp.window_size_value -e tcp.options.mss_val -e tcp.options.wscale.shift > parameters.txt
+tshark -r capture-4.pcap -Y "tcp.flags.syn == 1 and tcp.flags.ack == 0" -T fields -e tcp.stream -e ip.ttl -e tcp.window_size_value -e tcp.options.mss_val -e tcp.options.wscale.shift > syn_parameters.txt
 ```
 Isolates initial client SYN packets (excluding server SYN-ACKs) and records each stream's initial TTL, window size, MSS, and window scale shift.
-Checking line `148` in `parameters.txt` identifies the admin PC's signature (`ip.ttl == 63`, `tcp.window_size_value == 64240`, `tcp.options.mss_val == 1380`, `tcp.options.wscale.shift == 9`).
+Checking line `148` in `syn_parameters.txt` identifies the admin PC's signature (`ip.ttl == 63`, `tcp.window_size_value == 64240`, `tcp.options.mss_val == 1380`, `tcp.options.wscale.shift == 9`).
 
 ```bash
-tshark -r capture-4.pcap -Y "tcp.flags.syn == 1 and tcp.flags.ack == 0 and ip.ttl == 63 and tcp.window_size_value == 64240 and tcp.options.mss_val == 1380 and tcp.options.wscale.shift == 9" -T fields -e tcp.stream > syn_signature.txt
+tshark -r capture-4.pcap -Y "tcp.flags.syn == 1 and tcp.flags.ack == 0 and ip.ttl == 63 and tcp.window_size_value == 64240 and tcp.options.mss_val == 1380 and tcp.options.wscale.shift == 9" -T fields -e tcp.stream > admin_syn_streams.txt
 ```
 Filters the entire capture for client SYN packets matching the anchor stream's exact p0f-style parameters.
-Outputs the matching `tcp.stream` numbers into `syn_signature.txt` for all connections from the same PC.
+Outputs the matching `tcp.stream` numbers into `admin_syn_streams.txt` for all connections from the same PC.
 
 ```bash
-tshark -r capture-4.pcap -Y "http.request and tcp.stream in {3, 12, 38, 49, 66, 78, 81, 87, 94, 97, 119, 124, 125, 126, 140, 143, 148, 152, 161, 170, 179, 190}" -T fields -e http.request.line | tr ',' '\n' | grep "X-Trace" > http_requests_adminPC.txt
+tshark -r capture-4.pcap -Y "http.request and tcp.stream in {3, 12, 38, 49, 66, 78, 81, 87, 94, 97, 119, 124, 125, 126, 140, 143, 148, 152, 161, 170, 179, 190}" -T fields -e http.request.line | tr ',' '\n' | grep "X-Trace" > admin_x_traces.txt
 ```
 Restricts traffic to HTTP requests inside the matched TCP streams, splits comma-separated header lines, and keeps only `X-Trace` headers.
-Writes the extracted `X-Trace` lines from the admin PC's HTTP requests into `http_requests_adminPC.txt`.
+Writes the extracted `X-Trace` lines from the admin PC's HTTP requests into `admin_x_traces.txt`.
 
 ```bash
-sort -u http_requests_adminPC.txt | sed -E 's/X-Trace: [1-8]-([0-9a-f]{6}).*/\1/' | tr -d '\n' | awk '{print "netsec{"$0"}"}'
+sort -u admin_x_traces.txt | sed -E 's/X-Trace: [1-8]-([0-9a-f]{6}).*/\1/' | tr -d '\n' | awk '{print "netsec{"$0"}"}'
 ```
 Deduplicates and orders the trace lines, extracts each 6-character hex token via regex, and joins them without newlines.
 Prints the 48-character concatenated hex string wrapped inside `netsec{...}`.
@@ -33,21 +33,21 @@ Prints the 48-character concatenated hex string wrapped inside `netsec{...}`.
 # TASK 2: Which app is calling home? (`tshark`)
 
 ```bash
-tshark -r capture-5.pcap -Y "tls.handshake.type == 1" -T fields -e tcp.stream -e tls.handshake.extensions_server_name -e tls.handshake.ja4 | grep "syncbridge.example" > task_2_begin.txt
+tshark -r capture-5.pcap -Y "tls.handshake.type == 1" -T fields -e tcp.stream -e tls.handshake.extensions_server_name -e tls.handshake.ja4 | grep "syncbridge.example" > ja4_anchor.txt
 ```
 
 Filters for TLS `ClientHello` packets (`tls.handshake.type == 1`), extracts each stream ID, SNI, and JA4 fingerprint, and filters for connections targeting `syncbridge.example`.
-Inspecting `task_2_begin.txt` reveals the target TLS client's unique JA4 signature (`t13d1516h2_8daaf6152771_9829734ff3cf`).
+Inspecting `ja4_anchor.txt` reveals the target TLS client's unique JA4 signature (`t13d1516h2_8daaf6152771_9829734ff3cf`).
 
 ```bash
-tshark -r capture-5.pcap -Y "tls.handshake.ja4 == t13d1516h2_8daaf6152771_9829734ff3cf" -T fields -e tcp.stream -e tls.handshake.extensions_server_name > task_2_inspect.txt
+tshark -r capture-5.pcap -Y "tls.handshake.ja4 == t13d1516h2_8daaf6152771_9829734ff3cf" -T fields -e tcp.stream -e tls.handshake.extensions_server_name > extracted_snis.txt
 ```
 
 Queries `capture-5.pcap` for all TLS handshakes matching the extracted JA4 fingerprint and records their TCP stream IDs alongside the requested SNIs.
-Outputs the matched stream numbers and server names in capture order into `task_2_inspect.txt`.
+Outputs the matched stream numbers and server names in capture order into `extracted_snis.txt`.
 
 ```bash
-sed -E 's/^[0-9]+[[:space:]]+([0-9a-f]{6}).*/\1/' task_2_inspect.txt | tr -d '\n' | awk '{print "netsec{"$0"}"}'
+sed -E 's/^[0-9]+[[:space:]]+([0-9a-f]{6}).*/\1/' extracted_snis.txt | tr -d '\n' | awk '{print "netsec{"$0"}"}'
 ```
 
 Strips the leading stream number and trailing domain suffix to isolate each 6-character hex token from the SNIs, then concatenates them without newlines.
